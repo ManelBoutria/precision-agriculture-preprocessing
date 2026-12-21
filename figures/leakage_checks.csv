@@ -1,0 +1,19 @@
+check,scope,status,evidence
+row_id is permanent and unique,data,PASS,"15000 rows, row_id unique and = original position: True"
+dev / gap / test are disjoint and complete,split,PASS,dev 11952 / gap 48 / test 3000; overlaps 0; union 15000
+dev < gap < test in time,split,PASS,"dev ends 2024-09-05 23:30:00, gap 48 rows, test starts 2024-09-07 00:00:00"
+train and validation never overlap (5 schemes),cv,PASS,"stratified: 30 folds, overlap 0; stratified5: 5 folds, overlap 0; temporal: 5 folds, overlap 0; spatial_sensor: 5 folds, overlap 0; spatial_zone: 5 folds, overlap 0"
+validation rows only come from the development set,cv,PASS,all train/validation row_ids belong to the development set (test never used in CV)
+temporal folds: train < gap (48) < validation,cv,PASS,"fold 0: train 1944, gap 48, val 1992, train->val 49 steps; fold 1: train 3936, gap 48, val 1992, train->val 49 steps; fold 2: train 5928, gap 48, val 1992, train->val 49 steps; fold 3: train 7920, gap 48, val 1992, train->val 49 steps; fold 4: train 9912, gap 48, val 1992, train->val 49 steps"
+stratified folds keep class proportions,cv,PASS,largest class-proportion gap between a validation fold and dev: 0.0008 (<0.01)
+spatial folds: no group in both train and validation,cv,PASS,groups shared between train and validation: 0 (sensor and zone GroupKFold)
+no target / irrigation / id / coordinate among features,features,PASS,"23 features; none of ['environmental_condition', 'field_zone', 'irrigation_amount_l', 'irrigation_status', 'latitude', 'longitude', 'row_id', 'sensor_node_id', 'timestamp', 'water_flow_rate_l_min'] among them"
+"imputer, clipper, scaler fitted on training fold only",preprocessing,PASS,"imputer medians, clipping bounds and scaler centre/scale are identical when the validation rows are multiplied by 1000, and equal the training-fold statistics"
+one-hot encoder fitted on training fold only,preprocessing,PASS,a category that only exists in the validation fold is not in the encoder's vocabulary
+feature selector fitted on training fold only,selection,PASS,ANOVA scores of the selector in the pipeline equal scores recomputed on the training fold alone
+resampling applied to training fold only,resampling,PASS,"sampler saw 9561 rows (= training fold 9561), called once in fit and never at predict"
+test rows do not influence anything learned,preprocessing,PASS,multiplying the test rows by 1000 leaves the preprocessed development set unchanged
+temporal features use past values only,features,PASS,features of rows <= t are unchanged when all later rows are removed; lag1 = previous value
+shuffled labels give chance-level score,sanity,PASS,balanced accuracy with shuffled labels = 0.200 (chance = 0.20)
+identical rerun with the same seed,sanity,PASS,two runs with seed 42 give identical predictions; temporal split hash efe44bd9cf62
+Step 11 never validated on test rows,cv,PASS,all 11952 validated row_ids of Step 11 belong to the development set
