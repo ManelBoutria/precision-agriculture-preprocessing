@@ -1,10 +1,6 @@
 """preprocessing.py - leakage-free preprocessing pipeline and fold loaders (final assembly).
 
-Pieces:
-  - Student 1: fixed leakage columns, data_clean.csv, categorical branch (impute + one-hot)
-  - Student 2: outliers_scaling.py (OutlierClipper, get_scaler)   [imported if present]
-  - Student 3: splits (src/make_splits.py -> results/splits/), temporal features
-  - Student 4: configurable pipeline (C1-C5), 4 validation strategies, final assembly
+
 
 RULE: everything that LEARNS from data (imputer, clipping bounds, scaler, encoder, selector, sampler) lives
 INSIDE the Pipeline, so it is fitted on the training fold only. Fixed rules (dropping the leakage columns) are
@@ -27,18 +23,18 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 from imblearn.pipeline import Pipeline
-from sklearn.base import BaseEstimator, TransformerMixin
 from sklearn.compose import ColumnTransformer
 from sklearn.impute import KNNImputer, SimpleImputer
 from sklearn.pipeline import Pipeline as SkPipeline
-from sklearn.preprocessing import FunctionTransformer, OneHotEncoder, RobustScaler, StandardScaler
+from sklearn.preprocessing import OneHotEncoder, RobustScaler, StandardScaler
 
 try:                                   # Student 2's file
-    from outliers_scaling import OutlierClipper, get_scaler, ZERO_INFLATED
+    from outliers_scaling import OutlierClipper, PHYSICAL_LIMITS, ZERO_INFLATED, get_scaler
     HAS_S2 = True
 except ImportError:
     HAS_S2 = False
     ZERO_INFLATED = []
+    PHYSICAL_LIMITS = None
 
 SEED = 42
 TARGET = "environmental_condition"
@@ -131,23 +127,6 @@ def load_dev_and_folds(csv_path=DATA_CSV, splits_dir="results/splits", temporal_
     return X_dev, y_dev, load_folds(X_dev, splits_dir, scheme)
 
 
-def load_final_dev_and_folds(final_dev_csv="data/final_data_dev.csv", splits_dir="results/splits", scheme="stratified"):
-    """Like load_dev_and_folds, but reads the dataset already cleaned, encoded and scaled by scale_outliers.py.
-
-    Use build_pipeline(..., prepared=True) with it: the preprocessing is skipped (already done).
-    CAUTION: the scaler and clipping bounds of this file were learned on ALL development rows, including the
-    validation rows of every fold, so cross-validation scores are slightly optimistic. For unbiased comparisons
-    use load_dev_and_folds + build_pipeline(prepared=False).
-    """
-    dev = pd.read_csv(final_dev_csv)
-    dev_idx = _read_ids(Path(splits_dir) / "dev_index.csv")
-    assert len(dev) == len(dev_idx), "final_data_dev.csv must have the same rows as dev_index.csv"
-    dev.index = pd.Index(dev_idx.to_numpy(), name=ID_COL)
-    y_dev = dev[TARGET]
-    X_dev = dev.drop(columns=[TARGET, "split"] + NON_FEATURE_COLS, errors="ignore")
-    return X_dev, y_dev, load_folds(X_dev, splits_dir, scheme)
-
-
 def load_temporal_folds(X_dev, splits_dir="results/splits"):
     """The 5 TimeSeriesSplit folds (kept for the older scripts): train and validation, 24 h gap between them."""
     return load_folds(X_dev, splits_dir, "temporal")
@@ -205,44 +184,6 @@ def get_cleaned_data(csv_path=DATA_CSV, splits_dir="results/splits", preprocesse
 # ---------------------------------------------------------------------------
 # Preprocessor
 # ---------------------------------------------------------------------------
-class Winsorizer(BaseEstimator, TransformerMixin):
-    """Percentile capping (winsorization). fit() learns the lower/upper percentiles, transform() clips."""
-
-    def __init__(self, columns, lower=0.01, upper=0.99):
-        self.columns, self.lower, self.upper = columns, lower, upper
-
-    def fit(self, X, y=None):
-        self.lo_ = {c: X[c].quantile(self.lower) for c in self.columns}
-        self.hi_ = {c: X[c].quantile(self.upper) for c in self.columns}
-        return self
-
-    def transform(self, X):
-        out = X.copy()
-        for c in self.columns:
-            out[c] = out[c].clip(self.lo_[c], self.hi_[c])
-        return out
-
-    def get_feature_names_out(self, input_features=None):
-        return np.asarray(input_features if input_features is not None else [], dtype=object)
-
-
-class _S2Clipper(BaseEstimator, TransformerMixin):
-    """sklearn adapter around Student 2's OutlierClipper (IQR, factor 1.5)."""
-
-    def __init__(self, columns, factor=1.5):
-        self.columns, self.factor = columns, factor
-
-    def fit(self, X, y=None):
-        self.clip_ = OutlierClipper(columns=self.columns, method="iqr", factor=self.factor).fit(X)
-        return self
-
-    def transform(self, X):
-        return self.clip_.transform(X)
-
-    def get_feature_names_out(self, input_features=None):
-        return np.asarray(input_features if input_features is not None else [], dtype=object)
-
-
 def _imputer(kind):
     if kind == "median":
         return SimpleImputer(strategy="median")
@@ -253,16 +194,13 @@ def _imputer(kind):
     raise ValueError(f"unknown imputer {kind!r} (median, mean, knn)")
 
 
-def build_preprocessor(X, scale=True, clip=True, scaler="robust", prepared=False, imputer="median", clip_method="iqr"):
+def build_preprocessor(X, scale=True, clip=True, scaler="robust", imputer="median", clip_method="iqr"):
     """ColumnTransformer: numeric (impute -> [clip] -> [scale]) + categorical (impute -> one-hot).
 
     scale=True  : SVM, logistic regression, KNN, MLP;  scale=False (or scaler="none") : tree models
-    clip        : True/False;  clip_method = "iqr" (Student 2's OutlierClipper, factor 1.5) or "winsor" (1 % / 99 %)
+    clip        : True/False;  clip_method = "iqr" (Student 2's OutlierClipper, factor 1.5) or "winsor" (same class, method="percentile", 1 % / 99 %)
     imputer     : "median" (default), "mean" or "knn" (numeric columns; categories use the most frequent value)
-    prepared=True : X is already cleaned, encoded and scaled (final_data): do nothing.
     """
-    if prepared:
-        return FunctionTransformer(feature_names_out="one-to-one")
     cat_cols = [c for c in CAT_COLS if c in X.columns]
     num_cols = [c for c in X.columns if c not in cat_cols]
 
@@ -272,10 +210,12 @@ def build_preprocessor(X, scale=True, clip=True, scaler="robust", prepared=False
         # zero-inflated columns (rainfall...) are excluded: their IQR is 0, so clipping would flatten every real
         # rain event to 0 (decision from Student 2's week 1)
         clip_cols = [c for c in num_cols if c not in ZERO_INFLATED]
-        if clip_method == "winsor":
-            num_steps.append(("clip", Winsorizer(columns=clip_cols)))
-        elif HAS_S2:
-            num_steps.append(("clip", _S2Clipper(columns=clip_cols)))
+        if HAS_S2:
+            # S2's sklearn-compatible clipper: "iqr" = Tukey fences, "percentile" = winsorization 1 %-99 %;
+            # learned bounds are capped by fixed physical limits (domain rule, not learned)
+            method = "percentile" if clip_method == "winsor" else "iqr"
+            num_steps.append(("clip", OutlierClipper(columns=clip_cols, method=method, factor=1.5,
+                                                     limits=PHYSICAL_LIMITS)))
         else:
             warnings.warn("outliers_scaling.py not found: outlier clipping skipped")
     if scale and scaler != "none":
@@ -292,13 +232,13 @@ def build_preprocessor(X, scale=True, clip=True, scaler="robust", prepared=False
 
 
 def build_pipeline(model, X, scale=True, clip=True, scaler="robust",
-                   selector=None, sampler=None, prepared=False, imputer="median", clip_method="iqr"):
+                   selector=None, sampler=None, imputer="median", clip_method="iqr"):
     """Full pipeline: preprocess -> [selector] -> [sampler] -> model.
 
     The sampler (SMOTE, ADASYN, RandomUnderSampler) only acts during fit,
     so validation/test rows are never resampled.
     """
-    steps = [("prep", build_preprocessor(X, scale, clip, scaler, prepared, imputer, clip_method))]
+    steps = [("prep", build_preprocessor(X, scale, clip, scaler, imputer, clip_method))]
     if selector is not None:
         steps.append(("select", selector))
     if sampler is not None:
