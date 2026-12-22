@@ -1,4 +1,4 @@
-"""resampling.py - Student 4, week 2.
+"""
 
 Compares ways of handling class imbalance (Heat_Stress 4%, High_Humidity 7%)
 on the 30 shared folds. Every strategy lives INSIDE the imblearn pipeline, so
@@ -33,7 +33,7 @@ from sklearn.metrics import balanced_accuracy_score, f1_score, recall_score
 
 sys.path.insert(0, str(Path(__file__).parent))
 from preprocessing import (SEED, build_pipeline, load_dev_and_folds,  # noqa: E402
-                           load_final_dev_and_folds, load_temporal_folds)
+                           load_temporal_folds)
 
 CSV = "data/data_clean.csv"
 STRATEGIES = ["none", "class_weight", "smote", "adasyn", "undersample"]
@@ -52,15 +52,14 @@ def make_sampler(strategy):
             "undersample": RandomUnderSampler(random_state=SEED)}.get(strategy)
 
 
-def build(model_name, strategy, X, prepared=False):
+def build(model_name, strategy, X):
     cw = "balanced" if strategy == "class_weight" else None
     return build_pipeline(make_model(model_name, cw), X,
-                          scale=(model_name == "logreg"), sampler=make_sampler(strategy),
-                          prepared=prepared)
+                          scale=(model_name == "logreg"), sampler=make_sampler(strategy))
 
 
-def _one(X, y, fold_id, tr, va, model_name, strategy, prepared=False):
-    pipe = build(model_name, strategy, X, prepared)
+def _one(X, y, fold_id, tr, va, model_name, strategy):
+    pipe = build(model_name, strategy, X)
     pipe.fit(X.iloc[tr], y.iloc[tr])
     pred = pipe.predict(X.iloc[va])
     yv = y.iloc[va]
@@ -72,17 +71,16 @@ def _one(X, y, fold_id, tr, va, model_name, strategy, prepared=False):
                 **{f"recall_{c}": r for c, r in zip(classes, rec)})
 
 
-def run(csv=CSV, n_jobs=2, prepared=False, scheme="stratified"):
-    """prepared=True: read data/final_data_dev.csv (already cleaned, encoded, scaled).
-    scheme="temporal": Student 3's 5 TimeSeriesSplit folds (24 h gap) instead of the 30 stratified folds."""
-    X, y, folds = load_final_dev_and_folds() if prepared else load_dev_and_folds(csv)
+def run(csv=CSV, n_jobs=2, scheme="stratified"):
+    """scheme="temporal": Student 3's 5 TimeSeriesSplit folds (24 h gap) instead of the 30 stratified folds."""
+    X, y, folds = load_dev_and_folds(csv)
     if scheme == "temporal":
         folds = load_temporal_folds(X)
     jobs = [(i, tr, va, m, s) for i, (tr, va) in enumerate(folds)
             for m in ("logreg", "rf") for s in STRATEGIES]
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        rows = Parallel(n_jobs=n_jobs)(delayed(_one)(X, y, i, tr, va, m, s, prepared)
+        rows = Parallel(n_jobs=n_jobs)(delayed(_one)(X, y, i, tr, va, m, s)
                                        for i, tr, va, m, s in jobs)
     return pd.DataFrame(rows)
 
@@ -108,14 +106,11 @@ def summarize(df):
 if __name__ == "__main__":
     import argparse
     ap = argparse.ArgumentParser()
-    ap.add_argument("--data", choices=["raw", "final"], default="raw",
-                    help="raw: original CSV + preprocessing inside each fold (default, no leakage); "
-                         "final: data/final_data_dev.csv, already scaled (outputs get a _final suffix)")
     ap.add_argument("--folds", choices=["stratified", "temporal"], default="stratified",
                     help="stratified: 3x10 folds (default); temporal: the 5 time-series folds (robustness check)")
     args = ap.parse_args()
-    sfx = ("_final" if args.data == "final" else "") + ("_temporal" if args.folds == "temporal" else "")
-    df = run(prepared=args.data == "final", scheme=args.folds)
+    sfx = "_temporal" if args.folds == "temporal" else ""
+    df = run(scheme=args.folds)
     Path("results").mkdir(exist_ok=True)
     Path("results/figures").mkdir(parents=True, exist_ok=True); Path("results/tables").mkdir(parents=True, exist_ok=True)
     df.to_csv(f"results/tables/resampling_per_fold{sfx}.csv", index=False)
