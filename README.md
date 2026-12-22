@@ -1,92 +1,103 @@
-# Precision agriculture monitoring - data preparation and preprocessing
-
+# Precision agriculture monitoring: data preparation, preprocessing and model comparison
 
 ## What the project is about
 
-Farm sensors (IoT nodes) record air and soil measurements over time. The goal is to predict, from these measurements, the **environmental condition** of the field. This is a 5-class classification problem:
+Farm sensors (IoT nodes) record air and soil measurements every 30 minutes. The goal is to predict the **environmental condition** of the field from these measurements, a 5-class classification problem.
 
-| Class | Share of rows |
-| --- | --- |
-| Optimal | 42.8% |
-| Dry_Stress | 23.5% |
-| Adverse | 22.3% |
-| High_Humidity | 7.3% |
-| Heat_Stress | 4.0% |
+| Class | Rows | Share (all 15,000 rows) |
+| --- | --- | --- |
+| Optimal | 6,383 | 42.55% |
+| Dry_Stress | 3,557 | 23.71% |
+| Adverse | 3,361 | 22.41% |
+| High_Humidity | 1,094 | 7.29% |
+| Heat_Stress | 605 | 4.03% |
 
-The classes are imbalanced, so we report **macro F1, balanced accuracy and per-class recall**, never plain accuracy.
+The imbalance ratio is 10.55 : 1, so we report **macro F1, balanced accuracy and per-class recall** rather than accuracy alone.
 
-**The data:** `data/precision_agriculture_dataset.csv`, 15,000 rows (one measurement of one sensor at one time) and 32 columns: the target `environmental_condition`; time and place (`timestamp`, `sensor_node_id`, `field_zone`, `latitude`, `longitude`); crop (`crop_type`, `growth_stage`); air, soil and weather measurements; three irrigation columns; and sensor health (`battery_level_pct`, `signal_strength_dbm`, `sensor_status`).
+**Data:** [Precision agriculture monitoring dataset (Kaggle)](https://www.kaggle.com/datasets/colabsss/precision-agriculture-monitoring-dataset), 15,000 rows x 32 columns, no missing values, no duplicates.
 
-## What this repository gives you
+## Workflow
 
-1. **One preprocessing pipeline** (`src/preprocessing.py`) that you plug any model into.
-2. **Saved splits** (`results/splits/`): a locked chronological test set and 3 x 10 validation folds, so all groups compare on the same folds.
-3. **Analysis and decisions** with their results: correlations, feature selection, class rebalancing.
-4. **Leakage tests** (`tests/test_leakage.py`) that check nothing from validation or test data reaches training.
+| Step | Work | Scripts |
+| --- | --- | --- |
+| 1 | Data exploration and fixed cleaning rules | `src/data-audit.ipynb`, `src/eda_data.py`, `src/phase1_data_prep.py` |
+| 2 | Temporal analysis, temporal features, splits | `notebooks/time_series+stratified.ipynb`, `src/temporal_features.py`, `src/make_splits.py` |
+| 3 | Outliers and leak-free scaling | `src/eda_outliers.py`, `src/outliers_scaling.py`, `src/compare_outliers.py`, `src/scale_outliers.py` |
+| 4 | Pipeline, model comparison, selection, resampling, leakage checks | `src/preprocessing.py`, `src/cv_compare.py`, `src/feature_selection.py`, `src/resampling.py`, `src/leakage_checks.py` |
 
-## How the data is split
+Correlation and dimensionality reduction are explored in `notebooks/04_correlation_dimred.ipynb` and `feature_analysis.py`.
 
-- The **last 20% of rows in time order is the test set** (`results/splits/test_index.csv`). Use it once, for the final evaluation. Never tune anything on it.
-- The **first 80% is the development set** (12,000 rows). `results/splits/splits_validation.csv` holds 3 repetitions x 10 stratified folds on it (seed 42), 30 folds in total.
-- `results/splits/splits_temporel.csv` holds time-series folds (5 folds with a gap of 48 rows) for temporal validation.
-- Do not reorder the CSV: the split files use the original row numbers.
+## How to run
 
-## What the pipeline does
+The raw dataset is **not stored in the repository**. Download it from Kaggle and save it as `data/precision_agriculture_dataset.csv`. Run everything from the project root.
 
-1. Removes the three irrigation columns that reveal the target (a fixed rule, applied once). `timestamp`, `sensor_node_id` and `field_zone` are kept out of the features.
-2. Inside each fold, **using the training rows only**: fills missing values (median for numbers, most frequent for categories), caps outliers (IQR rule, except zero-inflated columns such as rainfall), scales the numbers, and one-hot encodes `crop_type`, `growth_stage` and `sensor_status`. The result has 35 columns.
-3. Optionally selects features and rebalances classes, still on the training rows only.
-4. Trains your model.
+```bash
+pip install -r requirements.txt
+python src/phase1_data_prep.py                                   # data/data_clean.csv, data/data_metadata.csv
+python src/make_splits.py data/precision_agriculture_dataset.csv # results/splits/
+python src/temporal_features.py data/precision_agriculture_dataset.csv
+cp results/temporal_features.csv data/                           # cv_compare.py reads it from data/
+python src/preprocessing.py                                      # data/cleaned/
+python src/scale_outliers.py                                     # data/final_data*.csv
+python src/compare_outliers.py
+python src/cv_compare.py                                         # results/step11/  (--quick for a smoke test)
+python src/feature_selection.py                                  # results/tables/
+python src/resampling.py                                         # results/tables/ (several minutes)
+python src/leakage_checks.py
+python -m pytest test -v
+```
 
-Everything that learns from data lives inside the pipeline, so it is fitted on the training part of each fold and never sees validation rows.
+## Splits
 
-## Use it
+| Set | Rows | Use |
+| --- | --- | --- |
+| Development | first 11,952 (until 2024-09-05 23:30) | all analysis and tuning |
+| Gap | 48 (24 h) | not used |
+| Test | last 3,000 (from 2024-09-07 00:00) | one final evaluation only, not yet run |
+
+Validation schemes on the development set (`results/splits/`, seed 42): stratified 10 folds x 3 (`splits_stratified.csv`), stratified 5 folds (`splits_stratified5.csv`), time-series 5 folds with a 48-row gap (`splits_temporal.csv`), and grouped by sensor or zone (`splits_spatial.csv`, sensitivity analysis only). Splits use the `row_id` of the original file, so do not reorder the CSV.
+
+## Pipeline
+
+1. Fixed rules, applied once: drop `irrigation_status`, `irrigation_amount_l`, `water_flow_rate_l_min` (they reveal the target). `timestamp`, `sensor_node_id`, `field_zone`, `latitude`, `longitude` are not features.
+2. Fitted inside each training fold only: imputation, IQR clipping (never on rainfall, solar radiation, light), scaling, one-hot encoding. 23 predictors give 33 columns.
+3. Optional, training fold only: feature selection and resampling.
 
 ```python
 import sys; sys.path.append("src")
 from preprocessing import load_dev_and_folds, build_pipeline
 from sklearn.ensemble import RandomForestClassifier
 
-X, y, folds = load_dev_and_folds("data/precision_agriculture_dataset.csv")   # X: (12000, 25), 30 folds
+X, y, folds = load_dev_and_folds("data/data_clean.csv")   # X: (11952, 23), 30 folds
 for train, val in folds:
     pipe = build_pipeline(RandomForestClassifier(random_state=42), X, scale=False)
     pipe.fit(X.iloc[train], y.iloc[train])
     pred = pipe.predict(X.iloc[val])
 ```
 
-- `scale=True` for logistic regression, SVM, KNN and MLP; `scale=False` for tree models (random forest, XGBoost, LightGBM).
-- Optional `selector=` (see `feature_selection.build_selector`) and `sampler=` (SMOTE, ADASYN, RandomUnderSampler).
+Use `scale=True, scaler="standard"` for logistic regression, SVM, KNN and MLP (the code's default scaler is `"robust"`, but our experiments favour the standard one), and `scale=False` for tree models.
 
 ## Main findings
 
-- **Leakage.** `irrigation_status`, `irrigation_amount_l` and `water_flow_rate_l_min` encode the target (irrigation is On exactly when the class is Dry_Stress), so they are removed.
-- **The target is a rule.** Dry_Stress corresponds exactly to `soil_moisture_pct` <= 35, and the other classes depend on `relative_humidity_pct` and `air_temperature_c`. A decision tree of depth 6 reaches macro F1 0.995. This is why high scores are expected with tree models. `soil_moisture_pct` is kept as a feature for now; to remove it, add it to `LEAKAGE_COLS` in `src/preprocessing.py`.
-- **Redundant features.** Radiation, light, evapotranspiration and temperatures are strongly correlated (up to r = 0.99). An iterative VIF flags `evapotranspiration_mm`, `solar_radiation_w_m2` and `soil_temperature_c`.
-- **Few features matter.** Soil moisture, humidity and air temperature carry almost all the signal. With 5 features, a logistic regression reaches the same macro F1 (0.81) as with all 35.
-- **Resampling.** For logistic regression, SMOTE and ADASYN raise balanced accuracy from 0.816 to 0.847 (better in all 30 folds), at the cost of a slightly lower macro F1. For random forest, no resampling strategy helps.
-- **Classes overlap** in feature space (silhouette -0.04); the boundary is a threshold rule, so tree models fit it better than linear ones.
+- **The target is close to a rule.** Dry_Stress is exactly `soil_moisture_pct <= 35`, and a depth-6 decision tree reaches macro F1 0.995. `soil_moisture_pct` is kept for now, pending the teacher's answer.
+- **Time.** Regular 30-minute series, strong daily cycle, no significant class drift. Temporal features give no measurable gain.
+- **Sensor and zone metadata are unreliable**, so spatial generalisation is not claimed.
+- **Scaling decides logistic regression:** macro F1 0.533 without, 0.815 with StandardScaler (stratified). Random forest is unaffected (0.996).
+- **Outlier clipping** has no measurable effect. **Imputation method** does not matter (tested with 5% artificial missing values).
+- **Redundant features:** evapotranspiration, solar radiation and soil temperature (VIF). 5 to 6 features are enough for logistic regression.
+- **Resampling:** SMOTE and ADASYN raise logistic regression balanced accuracy from 0.816 to 0.847 but not macro F1; random forest gains nothing.
 
-| Figure | Shows |
-| --- | --- |
-| `figures/correlation_heatmaps.png` | Pearson and Spearman correlations |
-| `figures/pca.png`, `figures/tsne_umap.png` | PCA, t-SNE and UMAP |
-| `figures/feature_scores.png`, `figures/class_centroid_distance.png` | class separability |
-| `figures/feature_selection_k_curve.png` | macro F1 against number of features kept |
-| `figures/resampling_comparison.png` | resampling strategies compared |
+The full story is in the project report (`Precision_Agriculture_Report.pdf`).
 
 ## Repository layout
 
 ```
-data/        precision_agriculture_dataset.csv
-src/         preprocessing.py          the pipeline everybody imports
-             outliers_scaling.py       outlier clipping and scalers
-             eda_data.py               exploration
-             make_splits.py            test set and folds
-             feature_analysis.py         correlations, VIF, PCA, t-SNE/UMAP, separability
-             feature_selection.py      ANOVA, RFE, L1 inside the 30 folds
-             resampling.py             class_weight, SMOTE, ADASYN, undersampling
-tests/       test_leakage.py           10 leakage and reproducibility tests
-results/     splits/ and the result tables (CSV)
+DATA/        cleaned and preprocessed CSV copies (dev / test)
+src/         pipeline and analysis scripts
+notebooks/   temporal analysis; correlations and dimensionality reduction
+results/     splits/ and result files
 figures/     plots
+test/        test_leakage.py (18 leakage and reproducibility checks)
 ```
 
+The scripts write to `data/` (lower case), which is separate from the committed `DATA/` folder on Linux and macOS.
