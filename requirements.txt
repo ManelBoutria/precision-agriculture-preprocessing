@@ -1,49 +1,24 @@
-# Python version used by the group:  reported 3.14.2
+# Python version used by the group: 3.14.2
 # Install with:  pip install -r requirements.txt
 
 # --- Core: data, maths and the preprocessing pipeline ---
 numpy==2.4.1               # arrays and numerical computing
 pandas==3.0.0              # loading the CSV, DataFrames, split files
-scipy==1.17.0              # statistics (chi-square, distances)
-scikit-learn==1.8.0        # pipeline, imputer, scaler, one-hot, feature selection, models, metrics
-joblib==1.5.3              # runs the 30 folds in parallel
+scipy==1.17.0              # chi-square, kurtosis, distances
+scikit-learn==1.8.0        # pipeline, imputers, scalers, one-hot, selection, CV, models, metrics
+joblib==1.5.3              # parallel folds
 
-# --- Imbalance: SMOTE, ADASYN, RandomUnderSampler, imblearn Pipeline ---
-imbalanced-learn==0.14.2   # resampling that only touches the training fold
+# --- Class imbalance ---
+imbalanced-learn==0.14.2   # SMOTE, ADASYN, undersampling, training fold only
 
-# --- Models used by the other groups ---
-xgboost                    # gradient boosting
-lightgbm                   # gradient boosting
+# --- Time series and collinearity ---
+statsmodels==0.14.6        # VIF, ACF, PACF, ADF, Ljung-Box
+umap-learn==0.5.12         # UMAP projection
 
-# --- EDA and time series: VIF, ACF, PACF, ADF, Ljung-Box ---
-statsmodels==0.14.6        # VIF (collinearity) and time-series tests
-umap-learn==0.5.12         # UMAP 2D projection for visualization
+# --- Figures ---
+matplotlib==3.10.8
+seaborn==0.13.2
 
-# --- Visualization ---
-matplotlib==3.10.8         # all figures
-seaborn==0.13.2            # heatmaps and plot styling
-
-# --- Explainability ---
-shap                       # feature contributions of trained models
-
-# --- Statistical tests: Friedman, Nemenyi, Holm ---
-scikit-posthocs            # post-hoc tests to compare models across folds
-
-# --- Misc ---
-pyyaml                     # reading config files
-pytest                     # runs tests/test_leakage.py
-
-# --- Notebook support ---
-ipykernel==7.2.0           # lets VS Code / Jupyter run notebooks with this environment
-
-stack-data==0.6.3
-statsmodels==0.15.0
-threadpoolctl==3.7.0
-tornado==6.6
-tqdm==4.70.1
-traitlets==5.16.1
-typing_extensions==4.16.0
-tzdata==2026.6
-umap-learn==0.5.12
-wcwidth==0.9.4
-wrapt==2.5.2.
+# --- Tests and notebooks ---
+pytest                     # python -m pytest test -v
+ipykernel==7.2.0           # run the notebooks in VS Code / Jupyter
