@@ -4,6 +4,7 @@ eda_data.py
 
 import argparse
 import warnings
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -211,6 +212,7 @@ def build_notes(row: dict, leak_f1: float) -> str:
 # 8) function main :
 # ----------------------------------------------------------------------
 def main(data_path: str, out_path: str):
+    Path(out_path).parent.mkdir(parents=True, exist_ok=True)
     df = pd.read_csv(data_path)
     df[TIME_COL] = pd.to_datetime(df[TIME_COL], errors="coerce")
     n_total = len(df)
@@ -293,7 +295,9 @@ def main(data_path: str, out_path: str):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("--data", default="C:/Users/User Pc/Desktop/student 1/data.csv")
-    ap.add_argument("--out", default="C:/Users/User Pc/Desktop/student 1/Exploratory_Data.csv")
+    HERE = Path(__file__).resolve().parent
+    ROOT = HERE.parent if HERE.name == "src" else HERE        # project root (src/ is inside it)
+    ap.add_argument("--data", default=str(ROOT / "data" / "precision_agriculture_dataset.csv"))
+    ap.add_argument("--out", default=str(ROOT / "results" / "Exploratory_Data.csv"))
     a = ap.parse_args()
     main(a.data, a.out)

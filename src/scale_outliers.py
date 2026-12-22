@@ -69,7 +69,7 @@ def run(df, scaler_kind="robust", factor=1.5, splits_dir="results/splits"):
 
     # one-hot columns (only 0/1) are left as they are: clipping or scaling them makes no sense
     is_binary = lambda c: set(df[c].dropna().unique()) <= {0, 1}
-    num_cols = [c for c in df.select_dtypes("number").columns if c != TARGET and not is_binary(c)]
+    num_cols = [c for c in df.select_dtypes("number").columns if c not in (TARGET, "row_id") and not is_binary(c)]
     clip_cols = [c for c in num_cols if c not in ZERO_INFLATED]
     dev = df.loc[is_dev, num_cols]
 
