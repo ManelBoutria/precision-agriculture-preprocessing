@@ -1,0 +1,6 @@
+metric,value
+n_sensors,30.0
+n_zones,5.0
+mean_zones_per_sensor,5.0
+mean_distinct_latitudes_per_sensor,499.93333333333334
+median_gap_hours_same_sensor,10.5
