@@ -1,12 +1,4 @@
-#!/usr/bin/env python
-# coding: utf-8
 
-# # 04 - Correlations, dimensionality reduction and class separability
-# **Student 4 - Week 1.** Precision agriculture monitoring, target: `environmental_condition`.
-# 
-# All analyses use the **official development set** from Student 3's `make_splits.py`: the first 80% of the rows in chronological order (`results/splits/dev_index.csv`). The last 20% (the locked test set, `test_index.csv`) is never used for any decision here.
-
-# In[1]:
 
 
 def display(x):
