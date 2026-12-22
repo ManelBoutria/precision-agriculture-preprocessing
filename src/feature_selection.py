@@ -1,4 +1,4 @@
-"""feature_selection.py - Student 4, week 2.
+"""
 
 Compares three families of selectors, all fitted on the TRAINING part of each
 of the 30 shared folds (3x10 repeated stratified CV from make_splits.py):
@@ -35,7 +35,7 @@ from sklearn.multiclass import OneVsRestClassifier
 
 sys.path.insert(0, str(Path(__file__).parent))
 from preprocessing import (SEED, build_preprocessor, load_dev_and_folds,  # noqa: E402
-                           load_final_dev_and_folds, load_temporal_folds)
+                           load_temporal_folds)
 
 CSV = "data/data_clean.csv"
 K_GRID = [3, 5, 8, 10, 12, 15, 20, "all"]
@@ -70,9 +70,9 @@ def _l1_importance(est):
     return np.abs(np.vstack([e.coef_ for e in est.estimators_])).max(axis=0)
 
 
-def _fit_fold(X, y, tr, va, prepared=False):
+def _fit_fold(X, y, tr, va):
     """One fold: returns {(method, setting): (macro_f1, selected_mask)} and feature names."""
-    prep = build_preprocessor(X, scale=True, prepared=prepared)
+    prep = build_preprocessor(X, scale=True)
     Xt = prep.fit_transform(X.iloc[tr], y.iloc[tr])
     Xv = prep.transform(X.iloc[va])
     Xt, Xv = np.asarray(Xt, float), np.asarray(Xv, float)
@@ -105,15 +105,14 @@ def _fit_fold(X, y, tr, va, prepared=False):
     return out, names
 
 
-def run(csv=CSV, n_jobs=2, prepared=False, scheme="stratified"):
-    """prepared=True: read data/final_data_dev.csv (already cleaned, encoded, scaled).
-    scheme="temporal": Student 3's 5 TimeSeriesSplit folds (24 h gap) instead of the 30 stratified folds."""
-    X, y, folds = load_final_dev_and_folds() if prepared else load_dev_and_folds(csv)
+def run(csv=CSV, n_jobs=2, scheme="stratified"):
+    """scheme="temporal": Student 3's 5 TimeSeriesSplit folds (24 h gap) instead of the 30 stratified folds."""
+    X, y, folds = load_dev_and_folds(csv)
     if scheme == "temporal":
         folds = load_temporal_folds(X)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        res = Parallel(n_jobs=n_jobs)(delayed(_fit_fold)(X, y, tr, va, prepared) for tr, va in folds)
+        res = Parallel(n_jobs=n_jobs)(delayed(_fit_fold)(X, y, tr, va) for tr, va in folds)
     names = res[0][1]
 
     rows = []
@@ -145,14 +144,11 @@ def run(csv=CSV, n_jobs=2, prepared=False, scheme="stratified"):
 if __name__ == "__main__":
     import argparse
     ap = argparse.ArgumentParser()
-    ap.add_argument("--data", choices=["raw", "final"], default="raw",
-                    help="raw: original CSV + preprocessing inside each fold (default, no leakage); "
-                         "final: data/final_data_dev.csv, already scaled (outputs get a _final suffix)")
     ap.add_argument("--folds", choices=["stratified", "temporal"], default="stratified",
                     help="stratified: 3x10 folds (default); temporal: the 5 time-series folds (robustness check)")
     args = ap.parse_args()
-    sfx = ("_final" if args.data == "final" else "") + ("_temporal" if args.folds == "temporal" else "")
-    curve, table, best = run(prepared=args.data == "final", scheme=args.folds)
+    sfx = "_temporal" if args.folds == "temporal" else ""
+    curve, table, best = run(scheme=args.folds)
     Path("results").mkdir(exist_ok=True)
     Path("results/figures").mkdir(parents=True, exist_ok=True); Path("results/tables").mkdir(parents=True, exist_ok=True)
     curve.to_csv(f"results/tables/feature_selection_k_curve{sfx}.csv", index=False)
